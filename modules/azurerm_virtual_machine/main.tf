@@ -25,7 +25,6 @@ resource "azurerm_linux_virtual_machine" "virtual_machine" {
   location                        = each.value.location
   size                            = each.value.vm_size
   admin_username                  = each.value.admin_username
-  admin_password                  = data.azurerm_key_vault_secret.admin_password[each.key].value
   disable_password_authentication = false
 
   network_interface_ids = [
