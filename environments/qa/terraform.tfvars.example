@@ -1,0 +1,41 @@
+rgs = {
+  rg1 = {
+    name     = "rg-qa"
+    location = "centralindia"
+  }
+}
+
+vnets = {
+  vnet1 = {
+    name                = "vnet-qa"
+    location            = "centralindia"
+    resource_group_name = "rg-qa"
+    address_space       = ["10.1.0.0/16"]
+  }
+}
+
+subnets = {
+  snet1 = {
+    name                 = "frontend-subnet-qa"
+    resource_group_name  = "rg-qa"
+    virtual_network_name = "vnet-qa"
+    address_prefixes     = ["10.1.1.0/24"]
+  }
+}
+
+vms = {
+  frontend_1 = {
+    nic_name        = "qa-vm-nic-1"
+    location        = "centralindia"
+    rg_name         = "rg-qa"
+    nic_subnet_name = "frontend-subnet-qa"
+    nic_vnet_name   = "vnet-qa"
+    vm_name         = "frontend-vm-1-qa"
+    vm_size         = "Standard_B1s"
+    admin_username  = "devopsadmin"
+    image_publisher = "Canonical"
+    image_offer     = "0001-com-ubuntu-server-jammy"
+    image_sku       = "22_04-lts"
+    image_version   = "latest"
+  }
+}

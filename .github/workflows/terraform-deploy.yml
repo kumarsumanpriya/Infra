@@ -1,0 +1,218 @@
+name: Terraform deployment
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Environment to deploy
+        required: true
+        type: choice
+        options:
+          - dev
+          - qa
+          - prod
+
+permissions:
+  contents: read
+
+concurrency:
+  group: terraform-${{ inputs.environment }}
+  cancel-in-progress: false
+
+jobs:
+  iac-scan:
+    name: IaC security and lint
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Terraform format check
+        uses: dflook/terraform-fmt-check@v3.1.3
+        with:
+          path: .
+
+      - name: Setup TFLint
+        uses: terraform-linters/setup-tflint@v4
+
+      - name: Initialize TFLint
+        run: tflint --init
+
+      - name: Run TFLint
+        run: tflint --recursive
+
+      - name: Checkov IaC scan
+        uses: bridgecrewio/checkov-action@99bb2caf247dfd9f03cf984373bc6043d4e32ebf
+        with:
+          directory: .
+          framework: terraform
+          output_format: cli
+          soft_fail: false
+
+      - name: KICS IaC scan
+        uses: checkmarx/kics-github-action@5452991e26981bafd49ea1b871c116e49b27fdb7
+        with:
+          path: .
+          platform_type: terraform
+          fail_on: high,medium
+          ignore_on_exit: none
+          enable_jobs_summary: true
+
+      - name: Trivy IaC and secret scan
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25
+        with:
+          scan-type: fs
+          scan-ref: .
+          scanners: misconfig,secret
+          severity: HIGH,CRITICAL
+          exit-code: "1"
+          format: table
+
+  terraform-plan:
+    name: Terraform plan (${{ inputs.environment }})
+    needs: iac-scan
+    runs-on: ubuntu-latest
+    outputs:
+      changes: ${{ steps.plan.outputs.changes }}
+    env:
+      TF_IN_AUTOMATION: "true"
+      TF_VAR_admin_password: ${{ secrets.VM_ADMIN_PASSWORD }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Check deployment settings
+        shell: bash
+        env:
+          AZURE_CREDENTIALS: ${{ secrets.AZURE_CREDENTIALS }}
+          TF_STATE_STORAGE_ACCOUNT: ${{ vars.TF_STATE_STORAGE_ACCOUNT }}
+          TF_STATE_CONTAINER: ${{ vars.TF_STATE_CONTAINER }}
+          VM_ADMIN_PASSWORD: ${{ secrets.VM_ADMIN_PASSWORD }}
+          TF_PLAN_ENCRYPTION_PASSPHRASE: ${{ secrets.TF_PLAN_ENCRYPTION_PASSPHRASE }}
+        run: |
+          : "${AZURE_CREDENTIALS:?Set the repository secret AZURE_CREDENTIALS}"
+          : "${TF_STATE_STORAGE_ACCOUNT:?Set the repository variable TF_STATE_STORAGE_ACCOUNT}"
+          : "${TF_STATE_CONTAINER:?Set the repository variable TF_STATE_CONTAINER}"
+          : "${VM_ADMIN_PASSWORD:?Set the repository secret VM_ADMIN_PASSWORD}"
+          : "${TF_PLAN_ENCRYPTION_PASSPHRASE:?Set the repository secret TF_PLAN_ENCRYPTION_PASSPHRASE}"
+
+      - name: Configure Terraform service-principal authentication
+        shell: bash
+        env:
+          AZURE_CREDENTIALS: ${{ secrets.AZURE_CREDENTIALS }}
+        run: |
+          client_id="$(jq -er '.clientId' <<< "$AZURE_CREDENTIALS")"
+          client_secret="$(jq -er '.clientSecret' <<< "$AZURE_CREDENTIALS")"
+          subscription_id="$(jq -er '.subscriptionId' <<< "$AZURE_CREDENTIALS")"
+          tenant_id="$(jq -er '.tenantId' <<< "$AZURE_CREDENTIALS")"
+          echo "::add-mask::$client_secret"
+          {
+            printf 'ARM_CLIENT_ID=%s\n' "$client_id"
+            printf 'ARM_CLIENT_SECRET=%s\n' "$client_secret"
+            printf 'ARM_SUBSCRIPTION_ID=%s\n' "$subscription_id"
+            printf 'ARM_TENANT_ID=%s\n' "$tenant_id"
+          } >> "$GITHUB_ENV"
+
+      - name: Terraform validate
+        uses: dflook/terraform-validate@v3.1.3
+        with:
+          path: environments/${{ inputs.environment }}
+          backend_config: |
+            storage_account_name=${{ vars.TF_STATE_STORAGE_ACCOUNT }}
+            container_name=${{ vars.TF_STATE_CONTAINER }}
+            key=${{ inputs.environment }}.tfstate
+
+      - name: Terraform plan
+        id: plan
+        uses: dflook/terraform-plan@v3.1.3
+        with:
+          path: environments/${{ inputs.environment }}
+          var_file: environments/${{ inputs.environment }}/terraform.tfvars.example
+          backend_config: |
+            storage_account_name=${{ vars.TF_STATE_STORAGE_ACCOUNT }}
+            container_name=${{ vars.TF_STATE_CONTAINER }}
+            key=${{ inputs.environment }}.tfstate
+          add_github_comment: "false"
+
+      - name: Setup Go for Conftest
+        uses: actions/setup-go@v5
+        with:
+          go-version: 1.23.x
+
+      - name: Install Conftest
+        run: go install github.com/open-policy-agent/conftest@v0.56.0
+
+      - name: Check Terraform plan policies
+        run: conftest test "${{ steps.plan.outputs.json_plan_path }}" --policy policies/terraform
+
+      - name: Stage plan for apply
+        if: steps.plan.outputs.changes == 'true'
+        run: cp "${{ steps.plan.outputs.plan_path }}" tfplan
+
+      - name: Encrypt plan artifact
+        if: steps.plan.outputs.changes == 'true'
+        env:
+          TF_PLAN_ENCRYPTION_PASSPHRASE: ${{ secrets.TF_PLAN_ENCRYPTION_PASSPHRASE }}
+        run: openssl enc -aes-256-cbc -pbkdf2 -md sha256 -salt -in tfplan -out tfplan.enc -pass env:TF_PLAN_ENCRYPTION_PASSPHRASE
+
+      - name: Upload plan artifact
+        if: steps.plan.outputs.changes == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: terraform-plan-${{ inputs.environment }}
+          path: tfplan.enc
+          if-no-files-found: error
+          retention-days: 1
+
+  terraform-apply:
+    name: Terraform apply (${{ inputs.environment }})
+    needs: terraform-plan
+    if: needs.terraform-plan.outputs.changes == 'true'
+    runs-on: ubuntu-latest
+    environment:
+      name: ${{ inputs.environment }}
+    env:
+      TF_IN_AUTOMATION: "true"
+      TF_VAR_admin_password: ${{ secrets.VM_ADMIN_PASSWORD }}
+      TF_PLAN_ENCRYPTION_PASSPHRASE: ${{ secrets.TF_PLAN_ENCRYPTION_PASSPHRASE }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Configure Terraform service-principal authentication
+        shell: bash
+        env:
+          AZURE_CREDENTIALS: ${{ secrets.AZURE_CREDENTIALS }}
+        run: |
+          client_id="$(jq -er '.clientId' <<< "$AZURE_CREDENTIALS")"
+          client_secret="$(jq -er '.clientSecret' <<< "$AZURE_CREDENTIALS")"
+          subscription_id="$(jq -er '.subscriptionId' <<< "$AZURE_CREDENTIALS")"
+          tenant_id="$(jq -er '.tenantId' <<< "$AZURE_CREDENTIALS")"
+          echo "::add-mask::$client_secret"
+          {
+            printf 'ARM_CLIENT_ID=%s\n' "$client_id"
+            printf 'ARM_CLIENT_SECRET=%s\n' "$client_secret"
+            printf 'ARM_SUBSCRIPTION_ID=%s\n' "$subscription_id"
+            printf 'ARM_TENANT_ID=%s\n' "$tenant_id"
+          } >> "$GITHUB_ENV"
+
+      - name: Download reviewed Terraform plan
+        uses: actions/download-artifact@v4
+        with:
+          name: terraform-plan-${{ inputs.environment }}
+          path: .
+
+      - name: Decrypt Terraform plan
+        run: openssl enc -d -aes-256-cbc -pbkdf2 -md sha256 -in tfplan.enc -out tfplan -pass env:TF_PLAN_ENCRYPTION_PASSPHRASE
+
+      - name: Terraform apply
+        uses: dflook/terraform-apply@v3.1.3
+        with:
+          path: environments/${{ inputs.environment }}
+          var_file: environments/${{ inputs.environment }}/terraform.tfvars.example
+          backend_config: |
+            storage_account_name=${{ vars.TF_STATE_STORAGE_ACCOUNT }}
+            container_name=${{ vars.TF_STATE_CONTAINER }}
+            key=${{ inputs.environment }}.tfstate
+          plan_path: tfplan
+          auto_approve: true

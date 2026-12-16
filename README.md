@@ -73,14 +73,19 @@ flowchart LR
 Infra/
 ├── 📄 .gitignore
 ├── 📖 README.md
+├── 🔒 .tool-versions             # Terraform version used by the workflow wrappers
+├── ⚙️ .github/workflows/
+│   └── terraform-deploy.yml      # Manual scan → plan → apply pipeline
+├── 🛡️ policies/terraform/
+│   └── public_ssh.rego           # Conftest plan policy
 ├── 🌍 environments/
 │   ├── 🛠️ dev/
 │   │   ├── main.tf               # Module orchestration & dependency wiring
 │   │   ├── provider.tf           # Terraform >= 1.0.0 & azurerm 5.16.0
 │   │   ├── variables.tf          # Root map(any) input variable definitions
-│   │   └── terraform.tfvars      # Dev environment resource definitions
-│   ├── 🧪 qa/                    # QA environment configuration
-│   └── 🚀 prod/                  # Production environment configuration
+│   │   └── terraform.tfvars.example
+│   ├── 🧪 qa/                    # QA config and terraform.tfvars.example
+│   └── 🚀 prod/                  # Production config and terraform.tfvars.example
 └── 🧩 modules/
     ├── 🗂️ azurerm_resource_group/
     │   ├── main.tf
@@ -112,7 +117,7 @@ Infra/
 
 ## ⚙️ Environment Configuration
 
-Each environment has its own `terraform.tfvars`, resource names, and network range. The QA and production configurations use the same modules and provider version as dev, with isolated state when Terraform is run from each environment directory.
+Each environment has its own non-secret `terraform.tfvars.example`, resource names, network range, and Azure Storage state key. The QA and production configurations use the same modules and provider version as dev.
 
 | Environment | Resource Group | Virtual Network | Address Space | Subnet |
 | :--- | :--- | :--- | :--- | :--- |
@@ -137,15 +142,11 @@ The dev VM configuration is:
 ### 1️⃣ Prerequisites
 
 > [!IMPORTANT]
-> Make sure you have **Terraform `>= 1.0.0`**, **Azure CLI**, and an active Azure subscription before running deployments.
+> For GitHub Actions deployments, configure the GitHub Environments and Azure service-principal secret below. Terraform and Azure CLI are only needed for local development.
 
 ```powershell
-# Verify Terraform & Azure CLI installations
 terraform version
 az version
-
-# Authenticate with Azure
-az login
 ```
 
 ### 2️⃣ Clone the Repository
@@ -155,50 +156,38 @@ git clone https://github.com/kumarsumanpriya/Infra.git
 cd Infra/environments/dev
 ```
 
-### 3️⃣ Deploy an Environment
+### 3️⃣ Deploy with GitHub Actions
 
-Run Terraform from the environment directory you want to manage. For example:
+Open **Actions → Terraform deployment → Run workflow**, select `dev`, `qa`, or `prod`, and run it. Separate jobs run formatting, TFLint, Checkov, KICS, and Trivy; create and policy-check a Terraform plan; then apply that same plan. Terraform wrapper actions handle initialization and execution without direct Terraform CLI commands in the workflow.
 
-```bash
-cd environments/dev
+Before the first run:
 
-# Initialize providers and local modules
-terraform init
+1. Create GitHub Environments named `dev`, `qa`, and `prod`.
+2. Add repository secrets `AZURE_CREDENTIALS` (Azure service-principal JSON), `VM_ADMIN_PASSWORD`, and `TF_PLAN_ENCRYPTION_PASSPHRASE` (generate a unique value with `openssl rand -base64 32`).
+3. Add repository variables `TF_STATE_STORAGE_ACCOUNT` and `TF_STATE_CONTAINER`. Create the Azure Storage account and container before running the workflow.
+4. Give the service principal permission to deploy the selected environment and `Storage Blob Data Contributor` on the state container. Protect `prod` with required reviewers in its GitHub Environment settings.
 
-# Format and validate Terraform configurations
-terraform fmt -recursive
-terraform validate
+`terraform.tfvars.example` files contain non-secret environment configuration. The VM password is passed separately as a GitHub secret. The Conftest policy blocks plan changes that allow SSH (TCP 22) from all public sources.
+The workflow uses Checkov, KICS, Trivy (including tfsec's IaC checks), and Conftest, with TFLint as its Terraform linter. Kubescape is not included because this repository has no Kubernetes manifests; the commercial scanners in the OWASP guide are outside the selected open-source tool set.
+The plan artifact is encrypted with `TF_PLAN_ENCRYPTION_PASSPHRASE` and expires after one day.
 
-# Preview the execution plan
-terraform plan
-
-# Apply the infrastructure changes
-terraform apply
-```
-
-Terraform prompts for the sensitive `admin_password` variable when it is not supplied. Use the VM's configured `admin_username` and this password to log in. Azure requires a 12–123 character password meeting its complexity requirements.
-
-The VM's NSG currently has Azure's default rules only; inbound internet traffic remains blocked until you add an allow rule for the required port and source.
-
-To deploy QA or production, run the same commands from `environments/qa` or `environments/prod`.
+The workflow supplies the sensitive `admin_password` variable from the selected GitHub Environment's `VM_ADMIN_PASSWORD` secret. Use the VM's configured `admin_username` and this password to log in. Azure requires a 12–123 character password meeting its complexity requirements.
 
 ### 4️⃣ Tear Down Resources
 
 > [!WARNING]
 > Running `terraform destroy` will permanently remove all Azure resources managed by the selected environment's state.
 
-```bash
-terraform destroy
-```
+The manual deployment workflow intentionally has no destroy option. Destruction requires a separate, explicitly reviewed operation using the same environment-specific Azure Storage state.
 
 ---
 
 ## 🔒 Security & Best Practices
 
 > [!NOTE]
-> `.gitignore` is configured to exclude `.terraform/`, `*.tfstate`, `*.tfstate.*`, crash logs, and `*.tfvars` files so sensitive values and local state artifacts are kept out of version control.
+> `.gitignore` is configured to exclude `.terraform/`, `*.tfstate`, `*.tfstate.*`, crash logs, and secret-bearing `*.tfvars` files. The checked-in `terraform.tfvars.example` files contain no passwords.
 
-- 🔐 **State Management:** Consider configuring an Azure Storage Account remote backend (`azurerm`) with a separate state key for each environment for team collaboration and state locking.
+- 🔐 **State Management:** The workflow uses an Azure Storage Account remote backend with a separate state key for each environment.
 - 🔑 **Credentials:** Do not commit the VM password in `.tfvars`. Terraform marks it sensitive, but it is stored in Terraform state; protect the state file or use a secure remote backend.
 - 🧪 **Environment Parity:** All three environments use the same module orchestration; update each environment's values independently when promoting changes.
 

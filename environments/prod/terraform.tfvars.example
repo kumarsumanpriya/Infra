@@ -1,0 +1,41 @@
+rgs = {
+  rg1 = {
+    name     = "rg-prod"
+    location = "centralindia"
+  }
+}
+
+vnets = {
+  vnet1 = {
+    name                = "vnet-prod"
+    location            = "centralindia"
+    resource_group_name = "rg-prod"
+    address_space       = ["10.2.0.0/16"]
+  }
+}
+
+subnets = {
+  snet1 = {
+    name                 = "frontend-subnet-prod"
+    resource_group_name  = "rg-prod"
+    virtual_network_name = "vnet-prod"
+    address_prefixes     = ["10.2.1.0/24"]
+  }
+}
+
+vms = {
+  frontend_1 = {
+    nic_name        = "prod-vm-nic-1"
+    location        = "centralindia"
+    rg_name         = "rg-prod"
+    nic_subnet_name = "frontend-subnet-prod"
+    nic_vnet_name   = "vnet-prod"
+    vm_name         = "frontend-vm-1-prod"
+    vm_size         = "Standard_B1s"
+    admin_username  = "devopsadmin"
+    image_publisher = "Canonical"
+    image_offer     = "0001-com-ubuntu-server-jammy"
+    image_sku       = "22_04-lts"
+    image_version   = "latest"
+  }
+}
