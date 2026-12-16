@@ -5,6 +5,15 @@ data "azurerm_subnet" "subnet" {
   resource_group_name  = each.value.rg_name
 }
 
+resource "azurerm_public_ip" "public_ip" {
+  for_each            = var.vms
+  name                = "${each.value.vm_name}-pip"
+  location            = each.value.location
+  resource_group_name = each.value.rg_name
+  allocation_method   = "Static"
+  sku                 = "Standard"
+}
+
 resource "azurerm_network_interface" "nic" {
   for_each            = var.vms
   name                = each.value.nic_name
@@ -12,9 +21,10 @@ resource "azurerm_network_interface" "nic" {
   resource_group_name = each.value.rg_name
 
   ip_configuration {
-    name                          = "dev-ip"
+    name                          = "vm-ip"
     subnet_id                     = data.azurerm_subnet.subnet[each.key].id
     private_ip_address_allocation = "Dynamic"
+    public_ip_address_id          = azurerm_public_ip.public_ip[each.key].id
   }
 }
 

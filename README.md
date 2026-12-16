@@ -30,7 +30,7 @@
 - 🧱 **Composable Modules** — Dedicated modules for Resource Groups, Virtual Networks, Subnets, Public IPs, and Linux Virtual Machines.
 - 🔁 **Map-Driven Scaling** — Provision multiple environments or resource instances cleanly via `map(any)` input variables.
 - 🔗 **Explicit Dependency Graph** — Deterministic provisioning order across networking and compute layers.
-- 🌍 **Environment Isolation** — Separate `environments/dev` and `environments/qa` layout for clean lifecycle management.
+- 🌍 **Environment Isolation** — Separate `environments/dev`, `environments/qa`, and `environments/prod` configurations for clean lifecycle management.
 
 ---
 
@@ -75,7 +75,8 @@ Infra/
 │   │   ├── provider.tf           # Terraform >= 1.0.0 & azurerm 5.16.0
 │   │   ├── variables.tf          # Root map(any) input variable definitions
 │   │   └── terraform.tfvars      # Dev environment resource definitions
-│   └── 🧪 qa/                    # Placeholder for QA environment
+│   ├── 🧪 qa/                    # QA environment configuration
+│   └── 🚀 prod/                  # Production environment configuration
 └── 🧩 modules/
     ├── 🗂️ azurerm_resource_group/
     │   ├── main.tf
@@ -84,9 +85,6 @@ Infra/
     │   ├── main.tf
     │   └── variables.tf
     ├── 🔀 azurerm_subnet/
-    │   ├── main.tf
-    │   └── variables.tf
-    ├── 📡 azurerm_public_ip/
     │   ├── main.tf
     │   └── variables.tf
     └── 🖥️ azurerm_virtual_machine/
@@ -104,14 +102,21 @@ Infra/
 | 🗂️ **`azurerm_resource_group`** | `azurerm_resource_group` | `rgs` (`map(any)`) | `name`, `location` |
 | 🌐 **`azurerm_virtual_network`** | `azurerm_virtual_network` | `vnets` (`map(any)`) | `name`, `location`, `resource_group_name`, `address_space` |
 | 🔀 **`azurerm_subnet`** | `azurerm_subnet` | `subnets` (`map(any)`) | `name`, `resource_group_name`, `virtual_network_name`, `address_prefixes` |
-| 📡 **`azurerm_public_ip`** | `azurerm_public_ip` | `public_ips` (`map(any)`) | `public_ip_name`, `resource_group_name`, `location`, `allocation_method` |
-| 🖥️ **`azurerm_virtual_machine`** | `azurerm_network_interface`<br/>`azurerm_linux_virtual_machine` | `vms` (`map(any)`) | Looks up `azurerm_subnet`, creates NIC + Ubuntu VM<br/>Outputs: `nic_ids`, `nic_ip_configurations` |
+| 🖥️ **`azurerm_virtual_machine`** | `azurerm_public_ip`<br/>`azurerm_network_interface`<br/>`azurerm_linux_virtual_machine` | `vms` (`map(any)`) | Looks up `azurerm_subnet`, creates a Standard static Public IP, NIC + Ubuntu VM<br/>Outputs: `nic_ids`, `nic_ip_configurations`, `public_ip_addresses` |
 
 ---
 
 ## ⚙️ Environment Configuration
 
-Currently configured defaults in `environments/dev/terraform.tfvars`:
+Each environment has its own `terraform.tfvars`, resource names, and network range. The QA and production configurations use the same modules and provider version as dev, with isolated state when Terraform is run from each environment directory.
+
+| Environment | Resource Group | Virtual Network | Address Space | Subnet |
+| :--- | :--- | :--- | :--- | :--- |
+| 🛠️ **dev** | `rg-dev` | `vnet-dev` | `10.0.0.0/16` | `10.0.1.0/24` |
+| 🧪 **qa** | `rg-qa` | `vnet-qa` | `10.1.0.0/16` | `10.1.1.0/24` |
+| 🚀 **prod** | `rg-prod` | `vnet-prod` | `10.2.0.0/16` | `10.2.1.0/24` |
+
+The dev VM configuration is:
 
 | Resource | Name | Details | Region |
 | :--- | :--- | :--- | :--- |
@@ -146,9 +151,13 @@ git clone https://github.com/kumarsumanpriya/Infra.git
 cd Infra/environments/dev
 ```
 
-### 3️⃣ Deploy the `dev` Environment
+### 3️⃣ Deploy an Environment
+
+Run Terraform from the environment directory you want to manage. For example:
 
 ```bash
+cd environments/dev
+
 # Initialize providers and local modules
 terraform init
 
@@ -163,10 +172,12 @@ terraform plan
 terraform apply
 ```
 
+To deploy QA or production, run the same commands from `environments/qa` or `environments/prod`.
+
 ### 4️⃣ Tear Down Resources
 
 > [!WARNING]
-> Running `terraform destroy` will permanently remove all Azure resources managed by the `dev` state.
+> Running `terraform destroy` will permanently remove all Azure resources managed by the selected environment's state.
 
 ```bash
 terraform destroy
@@ -179,9 +190,9 @@ terraform destroy
 > [!NOTE]
 > `.gitignore` is configured to exclude `.terraform/`, `*.tfstate`, `*.tfstate.*`, crash logs, and `*.tfvars` files so sensitive values and local state artifacts are kept out of version control.
 
-- 🔐 **State Management:** Consider configuring an Azure Storage Account remote backend (`azurerm`) for team collaboration and state locking.
+- 🔐 **State Management:** Consider configuring an Azure Storage Account remote backend (`azurerm`) with a separate state key for each environment for team collaboration and state locking.
 - 🔑 **Credentials:** Avoid hardcoding secrets or passwords in `.tfvars`; use Azure Key Vault or SSH key-based authentication.
-- 🧪 **Environment Parity:** Mirror `environments/dev` into `environments/qa` when ready to promote changes across stages.
+- 🧪 **Environment Parity:** All three environments use the same module orchestration; update each environment's values independently when promoting changes.
 
 ---
 
