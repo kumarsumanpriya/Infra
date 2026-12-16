@@ -13,11 +13,6 @@ variable "subnets" {
   default = {}
 }
 
-variable "public_ips" {
-  type    = map(any)
-  default = {}
-}
-
 variable "vms" {
   type    = map(any)
   default = {}

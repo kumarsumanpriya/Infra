@@ -15,12 +15,6 @@ module "subnets" {
   subnets    = var.subnets
 }
 
-module "public_ip" {
-  depends_on = [module.resource_group]
-  source     = "../../modules/azurerm_public_ip"
-  public_ips = var.public_ips
-}
-
 module "virtual_machines" {
   depends_on = [module.subnets]
   source     = "../../modules/azurerm_virtual_machine"
