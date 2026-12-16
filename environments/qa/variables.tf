@@ -18,7 +18,7 @@ variable "vms" {
   default = {}
 }
 
-variable "admin_password" {
+variable "admin_ssh_public_key" {
   type      = string
   sensitive = true
 }

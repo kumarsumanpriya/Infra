@@ -22,6 +22,7 @@ resource "azurerm_network_security_group" "nsg" {
 }
 
 resource "azurerm_network_interface" "nic" {
+  #checkov:skip=CKV_AZURE_119:Public IP is intentionally attached to the VM NIC
   for_each            = var.vms
   name                = each.value.nic_name
   location            = each.value.location
@@ -49,8 +50,13 @@ resource "azurerm_linux_virtual_machine" "virtual_machine" {
   location                        = each.value.location
   size                            = each.value.vm_size
   admin_username                  = each.value.admin_username
-  admin_password                  = var.admin_password
-  disable_password_authentication = false
+  disable_password_authentication = true
+  allow_extension_operations      = false
+
+  admin_ssh_key {
+    username   = each.value.admin_username
+    public_key = var.admin_ssh_public_key
+  }
 
   network_interface_ids = [
     azurerm_network_interface.nic[each.key].id,
