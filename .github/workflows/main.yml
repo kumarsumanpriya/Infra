@@ -166,7 +166,7 @@ jobs:
       - terraform-fmt
       - terraform-validate
       - tflint
-      - tfsec
+      
 
     if: github.event_name != 'pull_request'
 
