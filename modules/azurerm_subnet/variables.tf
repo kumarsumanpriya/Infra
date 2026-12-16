@@ -1,3 +1,4 @@
 variable "subnets" {
-  type = map(any)
+  description = "Map of Azure subnets and associated NSGs to create."
+  type        = map(any)
 }
