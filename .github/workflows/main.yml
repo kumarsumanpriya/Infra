@@ -1,0 +1,13 @@
+name: Infra Pipeline
+
+on:
+  push:
+    branches: [ main ]
+
+jobs:
+  Init:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Terraform init/plan
+        uses: comu2e/tfnotify-composite-action@1.0.4 
