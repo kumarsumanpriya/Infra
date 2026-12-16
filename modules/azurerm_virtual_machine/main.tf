@@ -14,6 +14,13 @@ resource "azurerm_public_ip" "public_ip" {
   sku                 = "Standard"
 }
 
+resource "azurerm_network_security_group" "nsg" {
+  for_each            = var.vms
+  name                = "${each.value.vm_name}-nsg"
+  location            = each.value.location
+  resource_group_name = each.value.rg_name
+}
+
 resource "azurerm_network_interface" "nic" {
   for_each            = var.vms
   name                = each.value.nic_name
@@ -28,7 +35,14 @@ resource "azurerm_network_interface" "nic" {
   }
 }
 
+resource "azurerm_network_interface_security_group_association" "nic_nsg" {
+  for_each                  = var.vms
+  network_interface_id      = azurerm_network_interface.nic[each.key].id
+  network_security_group_id = azurerm_network_security_group.nsg[each.key].id
+}
+
 resource "azurerm_linux_virtual_machine" "virtual_machine" {
+  depends_on                      = [azurerm_network_interface_security_group_association.nic_nsg]
   for_each                        = var.vms
   name                            = each.value.vm_name
   resource_group_name             = each.value.rg_name

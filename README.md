@@ -44,19 +44,23 @@ flowchart LR
     VNET["🌐 Virtual Network<br/>vnet-dev (10.0.0.0/16)"]
     SNET["🔀 Subnet<br/>frontend-subnet-prod (10.0.1.0/24)"]
     PIP["📡 Public IP<br/>azurerm_public_ip"]
+    NSG["🛡️ Network Security Group<br/>azurerm_network_security_group"]
     NIC["🔌 Network Interface<br/>dev-vm-nic-1-prod"]
     VM["🖥️ Linux Virtual Machine<br/>frontend-vm-1-prod (Standard_B1s)"]
 
     RG --> VNET
     RG --> PIP
+    RG --> NSG
     VNET --> SNET
     SNET --> NIC
+    NSG --> NIC
     NIC --> VM
 
     style RG fill:#0078D4,stroke:#004578,color:#ffffff,stroke-width:2px
     style VNET fill:#623CE4,stroke:#3B1E9E,color:#ffffff,stroke-width:2px
     style SNET fill:#00B294,stroke:#006B59,color:#ffffff,stroke-width:2px
     style PIP fill:#F25022,stroke:#A62B09,color:#ffffff,stroke-width:2px
+    style NSG fill:#F25022,stroke:#A62B09,color:#ffffff,stroke-width:2px
     style NIC fill:#FFB900,stroke:#B38200,color:#000000,stroke-width:2px
     style VM fill:#E95420,stroke:#9E2F0A,color:#ffffff,stroke-width:2px
 ```
@@ -102,7 +106,7 @@ Infra/
 | 🗂️ **`azurerm_resource_group`** | `azurerm_resource_group` | `rgs` (`map(any)`) | `name`, `location` |
 | 🌐 **`azurerm_virtual_network`** | `azurerm_virtual_network` | `vnets` (`map(any)`) | `name`, `location`, `resource_group_name`, `address_space` |
 | 🔀 **`azurerm_subnet`** | `azurerm_subnet` | `subnets` (`map(any)`) | `name`, `resource_group_name`, `virtual_network_name`, `address_prefixes` |
-| 🖥️ **`azurerm_virtual_machine`** | `azurerm_public_ip`<br/>`azurerm_network_interface`<br/>`azurerm_linux_virtual_machine` | `vms` (`map(any)`), `admin_password` (sensitive) | Creates a Standard static Public IP, NIC + Ubuntu VM with username/password login<br/>Outputs: `nic_ids`, `nic_ip_configurations`, `public_ip_addresses` |
+| 🖥️ **`azurerm_virtual_machine`** | `azurerm_public_ip`<br/>`azurerm_network_security_group`<br/>`azurerm_network_interface`<br/>`azurerm_linux_virtual_machine` | `vms` (`map(any)`), `admin_password` (sensitive) | Creates a Standard static Public IP, NSG associated with the NIC, and Ubuntu VM with username/password login<br/>Outputs: `nic_ids`, `nic_ip_configurations`, `public_ip_addresses`, `network_security_group_ids` |
 
 ---
 
@@ -173,6 +177,8 @@ terraform apply
 ```
 
 Terraform prompts for the sensitive `admin_password` variable when it is not supplied. Use the VM's configured `admin_username` and this password to log in. Azure requires a 12–123 character password meeting its complexity requirements.
+
+The VM's NSG currently has Azure's default rules only; inbound internet traffic remains blocked until you add an allow rule for the required port and source.
 
 To deploy QA or production, run the same commands from `environments/qa` or `environments/prod`.
 

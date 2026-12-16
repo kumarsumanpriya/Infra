@@ -8,3 +8,7 @@ output "nic_ip_configurations" {
 output "public_ip_addresses" {
   value = { for k, v in azurerm_public_ip.public_ip : k => v.ip_address }
 }
+
+output "network_security_group_ids" {
+  value = { for k, v in azurerm_network_security_group.nsg : k => v.id }
+}
