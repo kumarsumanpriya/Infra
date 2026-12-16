@@ -16,7 +16,7 @@ resource "azurerm_public_ip" "public_ip" {
 
 resource "azurerm_network_security_group" "nsg" {
   for_each            = var.vms
-  name                = "${each.value.vm_name}-nsg"
+  name                = "${each.value.vm_name}-nsg"    # ${} = string Interpolation kahte hain, variable k liye use hota hai
   location            = each.value.location
   resource_group_name = each.value.rg_name
 }
