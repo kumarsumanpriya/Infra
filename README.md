@@ -102,7 +102,7 @@ Infra/
 | 🗂️ **`azurerm_resource_group`** | `azurerm_resource_group` | `rgs` (`map(any)`) | `name`, `location` |
 | 🌐 **`azurerm_virtual_network`** | `azurerm_virtual_network` | `vnets` (`map(any)`) | `name`, `location`, `resource_group_name`, `address_space` |
 | 🔀 **`azurerm_subnet`** | `azurerm_subnet` | `subnets` (`map(any)`) | `name`, `resource_group_name`, `virtual_network_name`, `address_prefixes` |
-| 🖥️ **`azurerm_virtual_machine`** | `azurerm_public_ip`<br/>`azurerm_network_interface`<br/>`azurerm_linux_virtual_machine` | `vms` (`map(any)`) | Looks up `azurerm_subnet`, creates a Standard static Public IP, NIC + Ubuntu VM<br/>Outputs: `nic_ids`, `nic_ip_configurations`, `public_ip_addresses` |
+| 🖥️ **`azurerm_virtual_machine`** | `azurerm_public_ip`<br/>`azurerm_network_interface`<br/>`azurerm_linux_virtual_machine` | `vms` (`map(any)`), `admin_password` (sensitive) | Creates a Standard static Public IP, NIC + Ubuntu VM with username/password login<br/>Outputs: `nic_ids`, `nic_ip_configurations`, `public_ip_addresses` |
 
 ---
 
@@ -172,6 +172,8 @@ terraform plan
 terraform apply
 ```
 
+Terraform prompts for the sensitive `admin_password` variable when it is not supplied. Use the VM's configured `admin_username` and this password to log in. Azure requires a 12–123 character password meeting its complexity requirements.
+
 To deploy QA or production, run the same commands from `environments/qa` or `environments/prod`.
 
 ### 4️⃣ Tear Down Resources
@@ -191,7 +193,7 @@ terraform destroy
 > `.gitignore` is configured to exclude `.terraform/`, `*.tfstate`, `*.tfstate.*`, crash logs, and `*.tfvars` files so sensitive values and local state artifacts are kept out of version control.
 
 - 🔐 **State Management:** Consider configuring an Azure Storage Account remote backend (`azurerm`) with a separate state key for each environment for team collaboration and state locking.
-- 🔑 **Credentials:** Avoid hardcoding secrets or passwords in `.tfvars`; use Azure Key Vault or SSH key-based authentication.
+- 🔑 **Credentials:** Do not commit the VM password in `.tfvars`. Terraform marks it sensitive, but it is stored in Terraform state; protect the state file or use a secure remote backend.
 - 🧪 **Environment Parity:** All three environments use the same module orchestration; update each environment's values independently when promoting changes.
 
 ---

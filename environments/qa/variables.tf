@@ -17,3 +17,8 @@ variable "vms" {
   type    = map(any)
   default = {}
 }
+
+variable "admin_password" {
+  type      = string
+  sensitive = true
+}
